@@ -35,8 +35,6 @@ type Options struct {
 	//   "package" - scan only the declaration package
 	//   "none"    - only registration declarations
 	Scan string
-	// SmapPath is the import path of the smap library.
-	SmapPath string
 	// Warn receives non-fatal diagnostics. It defaults to io.Discard.
 	Warn io.Writer
 }
@@ -77,7 +75,7 @@ func Run(opts Options) error {
 
 	var diag diagnostics.List
 	scanCalls := opts.Scan != "none"
-	decls, discoveryDiag := sparser.Discover(declPkg, opts.SmapPath, sparser.Options{
+	decls, discoveryDiag := sparser.Discover(declPkg, smap.ImportPath, sparser.Options{
 		Registrations: true,
 		MapCalls:      scanCalls,
 	})
@@ -110,7 +108,7 @@ func Run(opts Options) error {
 	source, err := emitter.Render(plan, emitter.Options{
 		PackageName:    declPkg.Name,
 		PackagePath:    declPkg.PkgPath,
-		SmapImportPath: opts.SmapPath,
+		SmapImportPath: smap.ImportPath,
 		ExistingNames:  existing,
 	})
 	if err != nil {
@@ -145,9 +143,6 @@ func normalize(opts Options) Options {
 	case "module", "package", "none":
 	default:
 		opts.Scan = "module"
-	}
-	if opts.SmapPath == "" {
-		opts.SmapPath = smap.ImportPath
 	}
 	if opts.Warn == nil {
 		opts.Warn = io.Discard
@@ -208,7 +203,7 @@ func discoverModuleCalls(opts Options, declPkg *packages.Package, overlay map[st
 			// still available.
 			continue
 		}
-		calls, callDiag := sparser.Discover(pkg, opts.SmapPath, sparser.Options{Registrations: false, MapCalls: true})
+		calls, callDiag := sparser.Discover(pkg, smap.ImportPath, sparser.Options{Registrations: false, MapCalls: true})
 		out = append(out, calls...)
 		diag.Append(callDiag)
 	}

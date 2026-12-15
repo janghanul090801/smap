@@ -3,7 +3,6 @@
 `smap`은 code gen 기반으로 Go struct 간 mapping 을 지원하는 라이브러리입니다.
 **일반 Go 코드의 등록 호출**로 매핑 규칙을
 선언하고, Generator가 AST/Types 정보를 분석해 정적 Go 코드를 생성합니다.
-런타임에는 필드 탐색을 하지 않습니다.
 
 ```go
 result, err := smap.MapE[domain.User](entUser)
@@ -25,7 +24,44 @@ go install github.com/janghanul090801/smap/cmd/smap@latest
 ```
 
 > 모듈 경로를 fork했다면 `register.go`의 `smap.ImportPath`와 `go.mod`의 module 경로를
-> 함께 변경하고, Generator 실행 시 `-smap-path`를 지정한다.
+> 함께 변경한다. Generator는 `smap.ImportPath`를 import 경로로 사용한다.
+
+## 프로젝트 초기화
+
+`smap init`은 매핑 선언 패키지와 `go:generate` 지시문을 생성합니다.
+
+```bash
+go run github.com/janghanul090801/smap/cmd/smap init
+```
+
+기본적으로 다음 파일을 만든다.
+
+- `smap/smap.go` — `go:generate` 지시문과 매핑 선언을 작성할 패키지
+- `smap/tools.go` — `go mod tidy`가 generator 의존성을 유지하도록 고정하는 파일
+
+```go
+//go:generate go run github.com/janghanul090801/smap/cmd/smap
+
+// Package smap contains smap mapping declarations and generated dispatchers.
+package smap
+```
+
+`tools.go`는 `//go:build tools` 태그가 있어 일반 빌드에는 포함되지 않는다. 이미
+존재하면 덮어쓰지 않는다.
+
+이후 생성된 파일에 매핑 규칙을 추가하고 의존성을 정리한 뒤 코드를 생성한다.
+
+```bash
+go mod tidy
+go generate ./...
+```
+
+`init` 옵션:
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `-dir` | `.` | 프로젝트 기준 디렉터리 |
+| `-force` | `false` | 기존 `smap/smap.go` 덮어쓰기 |
 
 ## 빠른 시작
 
@@ -56,7 +92,7 @@ type User struct {
 ```go
 //go:generate go run github.com/janghanul090801/smap/cmd/smap
 
-package mapping
+package smap
 
 import (
     "strconv"
@@ -81,21 +117,21 @@ func init() {
 go generate ./...
 ```
 
-`mapping/smap_gen.go`가 생성된다.
+`smap/smap_gen.go`가 생성된다.
 
 ### 4. 사용
 
 ```go
 import (
     "github.com/janghanul090801/smap"
-    _ "example.com/app/mapping" // 생성된 mapper의 init 등록
+    _ "example.com/app/smap" // 생성된 mapper의 init 등록
 )
 
 user, err := smap.MapE[model.User](entUser)
 ```
 
 생성된 파일이 속한 패키지가 import되어야 `init()`에서 dispatcher가 등록된다.
-테스트 코드나 별도 사용처에서는 mapping 패키지를 blank import하는 것이 안전하다.
+테스트 코드나 별도 사용처에서는 `smap` 패키지를 blank import하는 것이 안전하다.
 
 ## API
 
@@ -169,8 +205,7 @@ func init() {
 `RegisterFieldPath[S, D](destinationField, sourcePath string)`는 resolver와 분리된
 독립 함수다. 필드 이름과 경로만 받으므로 `any`를 사용하지 않는다.
 
-- `Edges`는 특별한 키워드가 아니라 사용자가 지정한 필드 경로의 일부다. smap은
-  Ent에 종속되지 않는다.
+- `Edges`는 특별한 키워드가 아니라 사용자가 지정한 필드 경로의 일부다.
 - 이미 로드된 값만 읽는다. DB 조회나 관계 순회 코드는 생성하지 않는다.
 - nil pointer Edge는 Destination 타입의 zero value(`nil` 포함)가 된다.
 - 경로의 첫 값은 pointer Source여도 된다. 예: `*ent.User`에서 `Edges.Author`.
@@ -258,6 +293,14 @@ Destination 필드 하나를 결정할 때 다음 순서를 적용한다.
 
 ```bash
 go run github.com/janghanul090801/smap/cmd/smap
+# 또는
+go run github.com/janghanul090801/smap/cmd/smap generate
+```
+
+하위 명령 없이 실행하면 `generate`로 동작한다.
+
+```bash
+go run github.com/janghanul090801/smap/cmd/smap help
 ```
 
 ### CLI 옵션
@@ -268,7 +311,6 @@ go run github.com/janghanul090801/smap/cmd/smap
 | `-pattern` | `.` | 선언 패키지를 찾는 `go/packages` 패턴 |
 | `-output` | `smap_gen.go` | 생성 파일 이름/경로 |
 | `-scan` | `module` | Map 호출 지점 탐색 범위: `module`, `package`, `none` |
-| `-smap-path` | `github.com/janghanul090801/smap` | smap 라이브러리 import 경로 |
 
 ### Call-site 탐색
 
@@ -370,12 +412,12 @@ func init() {
 
 - `Map[D](src)`의 Destination 타입 선택에는 최소한의 reflection을 사용한다.
   필드 탐색과 변환은 모두 생성 코드가 수행한다.
-- 하나의 Destination 타입에 대해 여러 mapping 패키지가 dispatcher를 등록하면
-  마지막 등록이 적용된다. Destination 타입별로 하나의 mapping 패키지를 사용한다.
+- 하나의 Destination 타입에 대해 여러 선언 패키지가 dispatcher를 등록하면
+  마지막 등록이 적용된다. Destination 타입별로 하나의 선언 패키지를 사용한다.
 - `Map` 호출 지점의 Source 타입이 interface이거나 type parameter이면 정적 타입을
   알 수 없으므로 생성할 수 없다. 구체 타입으로 호출하거나 등록 선언을 사용한다.
 - Source 경로의 마지막 값이 struct를 포함하면 생성된 `Map` dispatcher를 재귀
-  호출한다. 이때 dispatcher 등록은 mapping 패키지 import(보통 blank import)에
+  호출한다. 이때 dispatcher 등록은 선언 패키지 import(보통 blank import)에
   의존하므로, 해당 패키지가 프로그램에 포함되어야 한다.
 - 테스트 파일(`_test.go`)은 Generator의 패키지 로딩 대상이 아니다.
 - `go build`는 Generator를 자동 실행하지 않는다. `go generate ./...`를 명시적으로
