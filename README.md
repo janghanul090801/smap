@@ -1,9 +1,9 @@
 # smap
 
-`smap`은 Go struct 간 변환을 정적 코드 생성으로 처리하는 매핑 라이브러리다.
+`smap`은 code gen 기반으로 Go struct 간 mapping 을 지원하는 라이브러리입니다.
 **일반 Go 코드의 등록 호출**로 매핑 규칙을
-선언하고, Generator가 AST/Types 정보를 분석해 정적 Go 코드를 만든다.
-런타임에는 필드 탐색을 하지 않는다.
+선언하고, Generator가 AST/Types 정보를 분석해 정적 Go 코드를 생성합니다.
+런타임에는 필드 탐색을 하지 않습니다.
 
 ```go
 result, err := smap.MapE[domain.User](entUser)
